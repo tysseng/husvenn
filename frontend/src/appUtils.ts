@@ -37,16 +37,52 @@ export function isRoutineAvailable(
 ) {
   if (routine.assignedChildIds?.length && childId && !routine.assignedChildIds.includes(childId)) return false;
   const groupId = routine.groupId ?? "default";
-  if (groupId === "default") return true;
+  const active = (group: RoutineGroup) => group.periods?.some((period) =>
+    validRoutinePeriods([period]) && date >= period.startDate && date <= period.endDate,
+  );
+  if (groupId === "default") return !(groups ?? []).some((group) => group.id !== "default" && active(group));
   const group = groups?.find((item) => item.id === groupId);
   if (!group) return false;
-  return Boolean(group.periods?.some((period) => date >= period.startDate && date <= period.endDate));
+  return Boolean(active(group));
 }
 
 export function validRoutinePeriods(periods: RoutinePeriod[]) {
   return periods.length > 0 && periods.every((period) =>
-    Boolean(period.startDate && period.endDate && period.startDate <= period.endDate),
+    validDateKey(period.startDate) && validDateKey(period.endDate) && period.startDate <= period.endDate,
   );
+}
+
+function validDateKey(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export interface RoutinePeriodConflict {
+  firstGroup: RoutineGroup;
+  firstPeriod: RoutinePeriod;
+  secondGroup: RoutineGroup;
+  secondPeriod: RoutinePeriod;
+}
+
+export function routinePeriodConflicts(groups: RoutineGroup[]): RoutinePeriodConflict[] {
+  const entries = groups.filter((group) => group.id !== "default").flatMap((group) =>
+    (group.periods ?? []).filter((period) => validRoutinePeriods([period])).map((period) => ({ group, period })),
+  );
+  const conflicts: RoutinePeriodConflict[] = [];
+  entries.forEach((first, index) => {
+    for (const second of entries.slice(index + 1)) {
+      if (first.period.startDate <= second.period.endDate && second.period.startDate <= first.period.endDate) {
+        conflicts.push({ firstGroup: first.group, firstPeriod: first.period, secondGroup: second.group, secondPeriod: second.period });
+      }
+    }
+  });
+  return conflicts;
+}
+
+export function formatRoutinePeriod(period: RoutinePeriod) {
+  const format = (date: string) => new Intl.DateTimeFormat("nb-NO", { dateStyle: "medium" }).format(dateFromKey(date));
+  return `${format(period.startDate)}–${format(period.endDate)}`;
 }
 
 export function removeRoutineGroup(family: FamilyState, groupId: string): FamilyState {

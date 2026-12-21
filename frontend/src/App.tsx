@@ -43,9 +43,10 @@ import {
 } from "./cloud";
 import { isChoreAvailable } from "./choreSchedule";
 import { emptyChoreForm, emptyFamily, themes, weekdays, type ChoreForm, type Dialog, type View } from "./appData";
-import { dateFromKey, dateKey, enableNotifications, isRoutineAvailable, removeRoutineGroup, validRoutinePeriods } from "./appUtils";
+import { dateFromKey, dateKey, enableNotifications, isRoutineAvailable, removeRoutineGroup, routinePeriodConflicts, validRoutinePeriods } from "./appUtils";
 import { ParentView } from "./ParentView";
 import { RoutinePeriods } from "./RoutinePeriods";
+import { RoutinePeriodConflicts } from "./RoutinePeriodConflicts";
 import { HistoryView } from "./HistoryView";
 import { PayoutNotifications } from "./PayoutNotifications";
 import type { Chore, FamilyState, Routine, RoutineGroup, RoutinePeriod } from "./types";
@@ -110,6 +111,10 @@ function App() {
   });
   const family = familyState.family ?? emptyFamily;
   const { updateFamily, replaceFamily } = familyState;
+  const draftGroupConflicts = routineGroupId === "default" ? [] : routinePeriodConflicts([
+    ...(family.routineGroups ?? []).filter((group) => group.id !== routineGroupId),
+    { id: routineGroupId, name: routineGroupName.trim() || "Ny gruppe", periods: routinePeriods },
+  ]).filter((conflict) => conflict.firstGroup.id === routineGroupId || conflict.secondGroup.id === routineGroupId);
   const refreshBlocked = useRef(false);
   refreshBlocked.current = familyState.hasUnsavedChanges || accountActionPending;
 
@@ -400,7 +405,7 @@ function App() {
 
   function saveRoutineGroup(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!routineGroupName.trim() || !validRoutinePeriods(routinePeriods)) return;
+    if (!routineGroupName.trim() || !validRoutinePeriods(routinePeriods) || draftGroupConflicts.length) return;
     updateFamily((current) => ({
       ...current,
       routineGroups: (current.routineGroups ?? []).map((group) =>
@@ -415,7 +420,7 @@ function App() {
     event.preventDefault();
     if (!routineTitle.trim() || !routineWeekdays.length) return;
     const creatingSpecialGroup = routineGroupId === "__new__";
-    if (routineGroupId !== "default" && (!routineGroupName.trim() || !validRoutinePeriods(routinePeriods))) return;
+    if (routineGroupId !== "default" && (!routineGroupName.trim() || !validRoutinePeriods(routinePeriods) || draftGroupConflicts.length)) return;
     updateFamily((current) => {
       const groups = current.routineGroups ?? [{ id: "default", name: "Standard" }];
       const groupId = creatingSpecialGroup ? crypto.randomUUID() : routineGroupId;
@@ -640,6 +645,12 @@ function App() {
   function deleteRoutineGroup(groupId: string) {
     updateFamily((current) => removeRoutineGroup(current, groupId));
     notify("Gruppen og basisoppgavene i gruppen er fjernet.");
+  }
+
+  function deleteGroupFromEditor(group: RoutineGroup) {
+    if (!window.confirm(`Slette gruppen «${group.name}» og alle basisoppgavene i gruppen?`)) return;
+    deleteRoutineGroup(group.id);
+    if (group.id === routineGroupId) setDialog(null);
   }
 
   function deleteChore(choreId: string) {
@@ -1050,7 +1061,10 @@ function App() {
                 <input required value={routineGroupName} onChange={(event) => setRoutineGroupName(event.target.value)} placeholder="F.eks. Sommerferie" />
               </label>
             )}
-            {routineGroupId !== "default" && <RoutinePeriods periods={routinePeriods} setPeriods={setRoutinePeriods} />}
+            {routineGroupId !== "default" && <>
+              <RoutinePeriods periods={routinePeriods} setPeriods={setRoutinePeriods} />
+              <RoutinePeriodConflicts conflicts={draftGroupConflicts} groups={family.routineGroups} onDelete={deleteGroupFromEditor} />
+            </>}
             <fieldset className="child-access">
               <legend>Gjelder for barn</legend>
               {family.children.map((child) => (
@@ -1090,7 +1104,7 @@ function App() {
               className="full-button"
               disabled={
                 !routineWeekdays.length
-                || (routineGroupId !== "default" && (!routineGroupName.trim() || !validRoutinePeriods(routinePeriods)))
+                || (routineGroupId !== "default" && (!routineGroupName.trim() || !validRoutinePeriods(routinePeriods) || draftGroupConflicts.length > 0))
               }
             >
               {editingRoutineId ? <Pencil size={17} /> : <Plus size={18} />}
@@ -1104,7 +1118,8 @@ function App() {
           <form className="form-stack" onSubmit={saveRoutineGroup}>
             <label>Navn på gruppe<input required autoFocus value={routineGroupName} onChange={(event) => setRoutineGroupName(event.target.value)} /></label>
             <RoutinePeriods periods={routinePeriods} setPeriods={setRoutinePeriods} />
-            <Button type="submit" className="full-button" disabled={!routineGroupName.trim() || !validRoutinePeriods(routinePeriods)}>
+            <RoutinePeriodConflicts conflicts={draftGroupConflicts} groups={family.routineGroups} onDelete={deleteGroupFromEditor} />
+            <Button type="submit" className="full-button" disabled={!routineGroupName.trim() || !validRoutinePeriods(routinePeriods) || draftGroupConflicts.length > 0}>
               <Pencil size={17} /> Lagre endringer
             </Button>
           </form>

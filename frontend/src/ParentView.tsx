@@ -13,12 +13,13 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { dateFromKey, dateKey, formatDateTime, formatMoney, getPerfectRoutineDays, isRoutineAvailable } from "./appUtils";
+import { dateFromKey, dateKey, formatDateTime, formatMoney, getPerfectRoutineDays, isRoutineAvailable, routinePeriodConflicts } from "./appUtils";
 import { weekdays } from "./appData";
 import { recurrenceLabel } from "./choreSchedule";
 import type { Chore, FamilyState, Routine, RoutineGroup } from "./types";
 import { Avatar, Button, Card, EmptyState } from "./ui";
 import { CompletionImage } from "./CompletionImage";
+import { RoutinePeriodConflicts } from "./RoutinePeriodConflicts";
 
 interface ParentViewProps {
   family: FamilyState;
@@ -200,6 +201,7 @@ export function ParentView({
             {(family.routineGroups ?? []).some((group) => group.id !== "default") && (
               <Card className="basis-manage basis-groups">
                 <h3>Spesialgrupper</h3>
+                <RoutinePeriodConflicts conflicts={routinePeriodConflicts(family.routineGroups ?? [])} />
                 {(family.routineGroups ?? []).filter((group) => group.id !== "default").map((group) => (
                   <div className="basis-manage-row" key={group.id}>
                     <strong>{group.name}</strong>

@@ -155,6 +155,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .period-list legend { color: var(--muted); font-size: 11px; padding: 0 5px; }
 .period-row { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 8px; }
 .period-row label { min-width: 0; }
+.period-conflicts { margin: 10px 0; padding: 12px; border-radius: 10px; background: #fff1ed; color: #813f39; font-size: 12px; line-height: 1.5; }
+.period-conflicts p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.period-conflicts .button { margin: 10px 6px 0 0; background: #a33e36; color: #fff; }
+.period-conflicts .button:hover { background: #7f302a; }
 .photo-upload-button { position: relative; min-height: 39px; margin-top: 9px; width: 100%; border-radius: 12px; background: var(--accent); color: white; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; font-weight: 700; }
 .photo-upload-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .photo-upload-button.is-disabled { opacity: .48; cursor: not-allowed; }

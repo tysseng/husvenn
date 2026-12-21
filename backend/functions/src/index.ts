@@ -11,6 +11,7 @@ import { defineString } from "firebase-functions/params";
 import { GoogleAuth } from "google-auth-library";
 import { choreImageRequest, deleteQueuedChoreImages, generatedChoreImage, prepareArchivedChoreImages, type ImageGenerationResponse } from "./choreImages";
 import { newPayouts } from "./payouts";
+import { isRoutineAvailableForChild, newRoutinePeriodConflict, requiresRoutineAvailabilityCheck } from "./routineRules";
 
 const runtimeServiceAccount = defineString("FUNCTIONS_SERVICE_ACCOUNT");
 const storageBucketName = defineString("HUSVENN_STORAGE_BUCKET");
@@ -150,27 +151,6 @@ function isEmptyFamilyState(value: unknown): boolean {
       .every((key) => (value[key] as unknown[]).length === 0);
 }
 
-function isRoutineAvailableForChild(
-  routine: Record<string, unknown>,
-  state: Record<string, unknown>,
-  childId: string,
-  date: string,
-): boolean {
-  const assignedChildIds = Array.isArray(routine.assignedChildIds) ? routine.assignedChildIds : [];
-  if (assignedChildIds.length > 0 && !assignedChildIds.includes(childId)) return false;
-  const groupId = typeof routine.groupId === "string" ? routine.groupId : "default";
-  if (groupId === "default") return true;
-  const groups = Array.isArray(state.routineGroups) ? state.routineGroups as Array<Record<string, unknown>> : [];
-  const group = groups.find((item) => item.id === groupId);
-  if (!group || !Array.isArray(group.periods)) return false;
-  return (group.periods as Array<Record<string, unknown>>).some((period) =>
-    typeof period.startDate === "string"
-    && typeof period.endDate === "string"
-    && date >= period.startDate
-    && date <= period.endDate,
-  );
-}
-
 function getChildState(state: Record<string, unknown>, childId: string): Record<string, unknown> {
   return {
     ...state,
@@ -233,7 +213,6 @@ function updateChildState(
     ) return null;
   }
 
-  const existingCheckKeys = new Set(ownChecks.map((item) => `${item.routineId}:${item.date}`));
   for (const item of incomingChecks) {
     const date = typeof item.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.date)
       ? new Date(`${item.date}T12:00:00Z`)
@@ -246,7 +225,8 @@ function updateChildState(
       || typeof item.done !== "boolean"
     ) return null;
     const key = `${item.routineId}:${item.date}`;
-    if (!existingCheckKeys.has(key)) {
+    const old = ownChecks.find((entry) => `${entry.routineId}:${entry.date}` === key);
+    if (requiresRoutineAvailabilityCheck(old, item)) {
       const routine = routines.find((entry) => entry.id === item.routineId);
       const weekday = date.getUTCDay() || 7;
       if (
@@ -255,9 +235,6 @@ function updateChildState(
         || !routine.weekdays.includes(weekday)
         || !isRoutineAvailableForChild(routine, current, childId, item.date)
       ) return null;
-    } else {
-      const old = ownChecks.find((entry) => `${entry.routineId}:${entry.date}` === key);
-      if (old && (old.childId !== item.childId || old.routineId !== item.routineId || old.date !== item.date)) return null;
     }
   }
 
@@ -529,9 +506,13 @@ app.put("/api/state", requireFamilyAccess, async (req, res, next) => {
     }
     const db = getFirestore();
     const familyRef = db.collection("families").doc(uid);
-    const { payouts, pendingImages } = await db.runTransaction(async (transaction) => {
+    const { conflict, payouts, pendingImages } = await db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(familyRef);
       const current = snapshot.get("state");
+      const conflict = newRoutinePeriodConflict(isFamilyState(current) ? current.routineGroups : undefined, req.body.routineGroups);
+      if (conflict) {
+        return { conflict, payouts: [], pendingImages: [] };
+      }
       const candidates = isFamilyState(current) ? newPayouts(current, req.body) : [];
       const prepared = prepareArchivedChoreImages(
         isFamilyState(current) ? current : undefined,
@@ -553,8 +534,14 @@ app.put("/api/state", requireFamilyAccess, async (req, res, next) => {
         pendingChoreImageDeletions: prepared.pending,
         updatedAt: new Date().toISOString(),
       }, { merge: true });
-      return { payouts: created, pendingImages: prepared.pending };
+      return { conflict: undefined, payouts: created, pendingImages: prepared.pending };
     });
+    if (conflict) {
+      res.status(409).json({
+        error: `Perioden ${conflict.first.startDate}–${conflict.first.endDate} i «${conflict.first.groupName}» overlapper ${conflict.second.startDate}–${conflict.second.endDate} i «${conflict.second.groupName}». Endre datoene eller slett en av gruppene.`,
+      });
+      return;
+    }
     for (const payout of payouts) {
       if (!payout.childUid) continue;
       try {
