@@ -43,11 +43,12 @@ import {
 } from "./cloud";
 import { isChoreAvailable } from "./choreSchedule";
 import { emptyChoreForm, emptyFamily, themes, weekdays, type ChoreForm, type Dialog, type View } from "./appData";
-import { dateFromKey, dateKey, enableNotifications } from "./appUtils";
+import { dateFromKey, dateKey, enableNotifications, isRoutineAvailable, removeRoutineGroup, validRoutinePeriods } from "./appUtils";
 import { ParentView } from "./ParentView";
+import { RoutinePeriods } from "./RoutinePeriods";
 import { HistoryView } from "./HistoryView";
 import { PayoutNotifications } from "./PayoutNotifications";
-import type { Chore, FamilyState, Routine } from "./types";
+import type { Chore, FamilyState, Routine, RoutineGroup, RoutinePeriod } from "./types";
 import { UserAdminView } from "./UserAdminView";
 import { useChildLogin } from "./useChildLogin";
 import { useChoreCooldown } from "./useChoreCooldown";
@@ -77,6 +78,10 @@ function App() {
   const [generatingChoreImage, setGeneratingChoreImage] = useState(false);
   const [routineTitle, setRoutineTitle] = useState("");
   const [routineWeekdays, setRoutineWeekdays] = useState([1, 2, 3, 4, 5]);
+  const [routineGroupId, setRoutineGroupId] = useState("default");
+  const [routineAssignedChildIds, setRoutineAssignedChildIds] = useState<string[]>([]);
+  const [routineGroupName, setRoutineGroupName] = useState("");
+  const [routinePeriods, setRoutinePeriods] = useState<RoutinePeriod[]>([]);
   const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
   const [childName, setChildName] = useState("");
   const [childEmail, setChildEmail] = useState("");
@@ -114,7 +119,10 @@ function App() {
     ? family.children.find((child) => child.id === account.childId)
     : family.children.find((child) => child.id === childId) ?? family.children[0];
   const selectedWeekday = dateFromKey(selectedDate).getDay() || 7;
-  const todayRoutines = family.routines.filter((routine) => routine.weekdays.includes(selectedWeekday));
+  const todayRoutines = family.routines.filter((routine) =>
+    routine.weekdays.includes(selectedWeekday)
+    && isRoutineAvailable(routine, family.routineGroups, selectedChild?.id, selectedDate),
+  );
   const todayChecks = family.routineChecks.filter(
     (check) => check.childId === selectedChild?.id && check.date === selectedDate && check.done,
   );
@@ -362,6 +370,10 @@ function App() {
   function openNewRoutine() {
     setRoutineTitle("");
     setRoutineWeekdays([1, 2, 3, 4, 5]);
+    setRoutineGroupId("default");
+    setRoutineAssignedChildIds([]);
+    setRoutineGroupName("");
+    setRoutinePeriods([]);
     setEditingRoutineId(null);
     setDialog("routine");
   }
@@ -369,27 +381,73 @@ function App() {
   function openEditRoutine(routine: Routine) {
     setRoutineTitle(routine.title);
     setRoutineWeekdays(routine.weekdays);
+    setRoutineAssignedChildIds(routine.assignedChildIds ?? []);
+    const groupId = routine.groupId ?? "default";
+    setRoutineGroupId(groupId);
+    const group = (family.routineGroups ?? []).find((item) => item.id === groupId);
+    setRoutineGroupName(group?.name ?? "");
+    setRoutinePeriods(group?.periods ?? []);
     setEditingRoutineId(routine.id);
     setDialog("routine");
+  }
+
+  function openEditRoutineGroup(group: RoutineGroup) {
+    setRoutineGroupId(group.id);
+    setRoutineGroupName(group.name);
+    setRoutinePeriods(group.periods ?? []);
+    setDialog("routine-group");
+  }
+
+  function saveRoutineGroup(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!routineGroupName.trim() || !validRoutinePeriods(routinePeriods)) return;
+    updateFamily((current) => ({
+      ...current,
+      routineGroups: (current.routineGroups ?? []).map((group) =>
+        group.id === routineGroupId ? { ...group, name: routineGroupName.trim(), periods: routinePeriods } : group,
+      ),
+    }));
+    setDialog(null);
+    notify("Gruppen er oppdatert.");
   }
 
   function saveRoutine(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!routineTitle.trim() || !routineWeekdays.length) return;
-    updateFamily((current) => ({
-      ...current,
-      routines: editingRoutineId
-        ? current.routines.map((routine) => routine.id === editingRoutineId
-          ? { ...routine, title: routineTitle.trim(), weekdays: routineWeekdays }
-          : routine)
-        : [...current.routines, {
-          id: crypto.randomUUID(),
-          title: routineTitle.trim(),
-          weekdays: routineWeekdays,
-        }],
-    }));
+    const creatingSpecialGroup = routineGroupId === "__new__";
+    if (routineGroupId !== "default" && (!routineGroupName.trim() || !validRoutinePeriods(routinePeriods))) return;
+    updateFamily((current) => {
+      const groups = current.routineGroups ?? [{ id: "default", name: "Standard" }];
+      const groupId = creatingSpecialGroup ? crypto.randomUUID() : routineGroupId;
+      let routineGroups = groups;
+      if (creatingSpecialGroup) {
+        routineGroups = [...groups, { id: groupId, name: routineGroupName.trim(), periods: routinePeriods }];
+      } else if (groupId !== "default") {
+        routineGroups = groups.map((group) => group.id === groupId
+          ? { ...group, name: routineGroupName.trim() || group.name, periods: routinePeriods }
+          : group);
+      }
+      const savedRoutine: Routine = {
+        id: editingRoutineId ?? crypto.randomUUID(),
+        title: routineTitle.trim(),
+        weekdays: routineWeekdays,
+        groupId,
+        assignedChildIds: routineAssignedChildIds,
+      };
+      return {
+        ...current,
+        routineGroups,
+        routines: editingRoutineId
+          ? current.routines.map((routine) => routine.id === editingRoutineId ? savedRoutine : routine)
+          : [...current.routines, savedRoutine],
+      };
+    });
     setRoutineTitle("");
     setRoutineWeekdays([1, 2, 3, 4, 5]);
+    setRoutineGroupId("default");
+    setRoutineAssignedChildIds([]);
+    setRoutineGroupName("");
+    setRoutinePeriods([]);
     const wasEditing = Boolean(editingRoutineId);
     setEditingRoutineId(null);
     setDialog(null);
@@ -579,6 +637,11 @@ function App() {
     notify(day === "all" ? "Basisoppgaven er fjernet." : "Basisoppgaven er fjernet for denne dagen.");
   }
 
+  function deleteRoutineGroup(groupId: string) {
+    updateFamily((current) => removeRoutineGroup(current, groupId));
+    notify("Gruppen og basisoppgavene i gruppen er fjernet.");
+  }
+
   function deleteChore(choreId: string) {
     updateFamily((current) => ({
       ...current,
@@ -763,7 +826,6 @@ function App() {
             family={family}
             parentName={parentDisplayName}
             selectedChild={selectedChild}
-            todayRoutines={todayRoutines}
             periodCompletions={periodCompletions}
             onSelectChild={setChildId}
             onAddChore={openNewChore}
@@ -774,6 +836,8 @@ function App() {
             onMoveRoutine={moveRoutine}
             onOpenAdmin={() => onNav("admin")}
             onRemoveRoutine={removeRoutine}
+            onEditRoutineGroup={openEditRoutineGroup}
+            onRemoveRoutineGroup={deleteRoutineGroup}
             onMarkPaid={markPaid}
             onRestartPeriod={restartPeriod}
             onChangeTheme={() => setDialog("theme")}
@@ -953,6 +1017,59 @@ function App() {
         <Modal title={editingRoutineId ? "Rediger basisoppgave" : "Ny basisoppgave"} onClose={() => setDialog(null)}>
           <form className="form-stack" onSubmit={saveRoutine}>
             <label>Hva skal huskes?<input required autoFocus value={routineTitle} onChange={(event) => setRoutineTitle(event.target.value)} placeholder="F.eks. Henge opp jakka" /></label>
+            <label>
+              Gruppe
+              <select
+                value={routineGroupId}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setRoutineGroupId(value);
+                  if (value === "default") {
+                    setRoutineGroupName("");
+                    setRoutinePeriods([]);
+                  } else if (value === "__new__") {
+                    setRoutineGroupName("");
+                    setRoutinePeriods([{ startDate: dateKey(), endDate: dateKey() }]);
+                  } else {
+                    const group = (family.routineGroups ?? []).find((item) => item.id === value);
+                    setRoutineGroupName(group?.name ?? "");
+                    setRoutinePeriods(group?.periods ?? []);
+                  }
+                }}
+              >
+                <option value="default">Standard (hele året)</option>
+                {(family.routineGroups ?? []).filter((group) => group.id !== "default").map((group) =>
+                  <option key={group.id} value={group.id}>{group.name}</option>,
+                )}
+                <option value="__new__">+ Ny spesialgruppe</option>
+              </select>
+            </label>
+            {(routineGroupId !== "default") && (
+              <label>
+                Navn på gruppe
+                <input required value={routineGroupName} onChange={(event) => setRoutineGroupName(event.target.value)} placeholder="F.eks. Sommerferie" />
+              </label>
+            )}
+            {routineGroupId !== "default" && <RoutinePeriods periods={routinePeriods} setPeriods={setRoutinePeriods} />}
+            <fieldset className="child-access">
+              <legend>Gjelder for barn</legend>
+              {family.children.map((child) => (
+                <label className="access-option" key={child.id}>
+                  <input
+                    type="checkbox"
+                    checked={routineAssignedChildIds.length === 0 || routineAssignedChildIds.includes(child.id)}
+                    onChange={(event) => setRoutineAssignedChildIds((current) => {
+                      const base = current.length ? current : family.children.map((item) => item.id);
+                      return event.target.checked
+                        ? [...base, child.id].filter((id, index, ids) => ids.indexOf(id) === index)
+                        : base.filter((id) => id !== child.id);
+                    })}
+                  />
+                  <span>{child.name}</span>
+                </label>
+              ))}
+              {!family.children.length && <small>Ingen barn er lagt til ennå.</small>}
+            </fieldset>
             <fieldset className="child-access">
               <legend>Hvilke dager?</legend>
               {weekdays.map((day) => (
@@ -968,9 +1085,27 @@ function App() {
                 </label>
               ))}
             </fieldset>
-            <Button type="submit" className="full-button" disabled={!routineWeekdays.length}>
+            <Button
+              type="submit"
+              className="full-button"
+              disabled={
+                !routineWeekdays.length
+                || (routineGroupId !== "default" && (!routineGroupName.trim() || !validRoutinePeriods(routinePeriods)))
+              }
+            >
               {editingRoutineId ? <Pencil size={17} /> : <Plus size={18} />}
               {editingRoutineId ? "Lagre endringer" : "Legg til basisoppgave"}
+            </Button>
+          </form>
+        </Modal>
+      )}
+      {dialog === "routine-group" && (
+        <Modal title="Rediger spesialgruppe" onClose={() => setDialog(null)}>
+          <form className="form-stack" onSubmit={saveRoutineGroup}>
+            <label>Navn på gruppe<input required autoFocus value={routineGroupName} onChange={(event) => setRoutineGroupName(event.target.value)} /></label>
+            <RoutinePeriods periods={routinePeriods} setPeriods={setRoutinePeriods} />
+            <Button type="submit" className="full-button" disabled={!routineGroupName.trim() || !validRoutinePeriods(routinePeriods)}>
+              <Pencil size={17} /> Lagre endringer
             </Button>
           </form>
         </Modal>

@@ -11,7 +11,7 @@ Appen ligger på [husvenn-d4276.web.app](https://husvenn-d4276.web.app/).
 - Foreldre legger til barn og oppgaver, velger frist, belønning og gjentakelse (daglig, ukentlig, annenhver uke eller hver fjerde uke), ser aktivitet, markerer utbetaling og starter ny periode.
 - Når oppgaver markeres som utbetalt, får barnet en melding i appen som blir stående til den lukkes. Barnet kan også slå på pushvarsler på hver enhet med **Varsler**. Push krever støtte i nettleseren, tillatelse og Firebase-oppsettet nedenfor; meldingen i appen fungerer uavhengig av push.
 - Oppgaver kan begrenses til bestemte ukedager. Ukentlig repeterende oppgaver får også en fristdag; foreldrene kan velge om barnet bare kan registrere oppgaven på selve fristdagen. Daglige oppgaver har en ny periode hver kalenderdag, også når de bare er tilgjengelige enkelte ukedager.
-- Basisoppgaver kan sjekkes av daglig. Foreldre ser grønn status når alle dagens basisoppgaver er fullført, og kan fjerne en oppgave for én dag eller alle dager.
+- Basisoppgaver kan sjekkes av daglig. Foreldre ser grønn status når alle dagens basisoppgaver er fullført, kan fjerne en oppgave for én dag eller alle dager, redigere navn og perioder til en spesialgruppe og slette en spesialgruppe med alle basisoppgavene i gruppen.
 - Tre fargetemaer, store berøringsmål og responsivt grensesnitt.
 - Foreldre logger inn med Google, og hvert barn har en egen e-post-/passordkonto. Barnas lokale Firebase-økt bruker refresh tokens og varer til en forelder logger dem ut fra foreldrevisningen.
 - Innlogging med Firebase gir familiespesifikk skylagring. Oppgaver kan få AI-genererte illustrasjoner via Gemini på Vertex AI.

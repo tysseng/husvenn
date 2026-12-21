@@ -151,6 +151,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .child-access { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
 .child-access legend { color: var(--muted); font-size: 11px; padding: 0 5px; }
 .access-option { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.period-list { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.period-list legend { color: var(--muted); font-size: 11px; padding: 0 5px; }
+.period-row { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 8px; }
+.period-row label { min-width: 0; }
 .photo-upload-button { position: relative; min-height: 39px; margin-top: 9px; width: 100%; border-radius: 12px; background: var(--accent); color: white; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; font-weight: 700; }
 .photo-upload-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .photo-upload-button.is-disabled { opacity: .48; cursor: not-allowed; }
@@ -253,6 +257,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .payout-task small { color: var(--muted); font-size: 9px; white-space: nowrap; }
 .payout-task strong { color: var(--accent-dark); font-size: 10px; white-space: nowrap; }
 .basis-manage { padding: 3px 15px; }
+.basis-groups { margin-top: 12px; }
+.basis-groups h3 { margin: 12px 0 0; font-size: 13px; }
 .basis-manage-row { min-height: 53px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #f0f1ed; }
 .basis-manage-row:last-child { border-bottom: 0; }
 .basis-manage-row > strong { font-size: 11px; flex: 1; }
@@ -420,6 +426,15 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   .bottom-nav { height: calc(68px + env(safe-area-inset-bottom)); padding-left: 14px; padding-right: 14px; }
   .bottom-nav button { min-height: 58px; }
   .toast { bottom: calc(127px + env(safe-area-inset-bottom)); }
+}
+
+@media (pointer: coarse) {
+  /* iOS zooms focused form controls when their font size is smaller than 16px. */
+  .form-stack input:not([type=checkbox]),
+  .form-stack select,
+  .form-stack textarea,
+  .select-label select,
+  .basis-controls select { font-size: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

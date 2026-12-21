@@ -1,4 +1,4 @@
-import type { Routine, RoutineCheck } from "./types";
+import type { FamilyState, Routine, RoutineCheck, RoutineGroup, RoutinePeriod } from "./types";
 
 export function formatMoney(value: number) {
   return new Intl.NumberFormat("nb-NO", {
@@ -29,7 +29,41 @@ export function formatTime(value: string) {
   }).format(new Date(value));
 }
 
-export function getPerfectRoutineDays(routines: Routine[], checks: RoutineCheck[], childId: string) {
+export function isRoutineAvailable(
+  routine: Routine,
+  groups: RoutineGroup[] | undefined,
+  childId: string | undefined,
+  date: string,
+) {
+  if (routine.assignedChildIds?.length && childId && !routine.assignedChildIds.includes(childId)) return false;
+  const groupId = routine.groupId ?? "default";
+  if (groupId === "default") return true;
+  const group = groups?.find((item) => item.id === groupId);
+  if (!group) return false;
+  return Boolean(group.periods?.some((period) => date >= period.startDate && date <= period.endDate));
+}
+
+export function validRoutinePeriods(periods: RoutinePeriod[]) {
+  return periods.length > 0 && periods.every((period) =>
+    Boolean(period.startDate && period.endDate && period.startDate <= period.endDate),
+  );
+}
+
+export function removeRoutineGroup(family: FamilyState, groupId: string): FamilyState {
+  if (groupId === "default") return family;
+  return {
+    ...family,
+    routineGroups: (family.routineGroups ?? []).filter((group) => group.id !== groupId),
+    routines: family.routines.filter((routine) => routine.groupId !== groupId),
+  };
+}
+
+export function getPerfectRoutineDays(
+  routines: Routine[],
+  checks: RoutineCheck[],
+  childId: string,
+  groups: RoutineGroup[] = [],
+) {
   const completedByDate = new Map<string, Set<string>>();
   for (const check of checks) {
     if (check.childId !== childId || !check.done) continue;
@@ -41,7 +75,10 @@ export function getPerfectRoutineDays(routines: Routine[], checks: RoutineCheck[
   return [...completedByDate.entries()]
     .filter(([date, completed]) => {
       const weekday = dateFromKey(date).getDay() || 7;
-      const scheduled = routines.filter((routine) => routine.weekdays.includes(weekday));
+      const scheduled = routines.filter((routine) =>
+        routine.weekdays.includes(weekday)
+        && isRoutineAvailable(routine, groups, childId, date),
+      );
       return scheduled.length > 0 && scheduled.every((routine) => completed.has(routine.id));
     })
     .map(([date]) => date)

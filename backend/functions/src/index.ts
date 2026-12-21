@@ -150,6 +150,27 @@ function isEmptyFamilyState(value: unknown): boolean {
       .every((key) => (value[key] as unknown[]).length === 0);
 }
 
+function isRoutineAvailableForChild(
+  routine: Record<string, unknown>,
+  state: Record<string, unknown>,
+  childId: string,
+  date: string,
+): boolean {
+  const assignedChildIds = Array.isArray(routine.assignedChildIds) ? routine.assignedChildIds : [];
+  if (assignedChildIds.length > 0 && !assignedChildIds.includes(childId)) return false;
+  const groupId = typeof routine.groupId === "string" ? routine.groupId : "default";
+  if (groupId === "default") return true;
+  const groups = Array.isArray(state.routineGroups) ? state.routineGroups as Array<Record<string, unknown>> : [];
+  const group = groups.find((item) => item.id === groupId);
+  if (!group || !Array.isArray(group.periods)) return false;
+  return (group.periods as Array<Record<string, unknown>>).some((period) =>
+    typeof period.startDate === "string"
+    && typeof period.endDate === "string"
+    && date >= period.startDate
+    && date <= period.endDate,
+  );
+}
+
 function getChildState(state: Record<string, unknown>, childId: string): Record<string, unknown> {
   return {
     ...state,
@@ -160,6 +181,10 @@ function getChildState(state: Record<string, unknown>, childId: string): Record<
         return assignedChildIds.length === 0 || assignedChildIds.includes(childId);
       })
       .map((chore) => ({ ...chore, assignedChildIds: [childId] })),
+    routines: (state.routines as Array<Record<string, unknown>>).filter((routine) => {
+      const assignedChildIds = Array.isArray(routine.assignedChildIds) ? routine.assignedChildIds : [];
+      return assignedChildIds.length === 0 || assignedChildIds.includes(childId);
+    }),
     completions: (state.completions as Array<Record<string, unknown>>).filter((item) => item.childId === childId),
     routineChecks: (state.routineChecks as Array<Record<string, unknown>>).filter((item) => item.childId === childId),
   };
@@ -224,7 +249,12 @@ function updateChildState(
     if (!existingCheckKeys.has(key)) {
       const routine = routines.find((entry) => entry.id === item.routineId);
       const weekday = date.getUTCDay() || 7;
-      if (!routine || !Array.isArray(routine.weekdays) || !routine.weekdays.includes(weekday)) return null;
+      if (
+        !routine
+        || !Array.isArray(routine.weekdays)
+        || !routine.weekdays.includes(weekday)
+        || !isRoutineAvailableForChild(routine, current, childId, item.date)
+      ) return null;
     } else {
       const old = ownChecks.find((entry) => `${entry.routineId}:${entry.date}` === key);
       if (old && (old.childId !== item.childId || old.routineId !== item.routineId || old.date !== item.date)) return null;
@@ -576,6 +606,7 @@ app.post("/api/children", requireParent, async (req, res, next) => {
         chores: [],
         completions: [],
         routines: [],
+        routineGroups: [{ id: "default", name: "Standard" }],
         routineChecks: [],
         periodStartedAt: new Date().toISOString(),
         theme: "sage",

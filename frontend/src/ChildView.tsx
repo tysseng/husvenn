@@ -69,7 +69,7 @@ export function ChildView({
       ...(completedRoutineCount ? [`Basisoppgaver (${completedRoutineCount})`] : []),
   ];
   const completedCount = completedTasks.length;
-  const collectedStars = child ? getPerfectRoutineDays(family.routines, family.routineChecks, child.id).length : 0;
+  const collectedStars = child ? getPerfectRoutineDays(family.routines, family.routineChecks, child.id, family.routineGroups).length : 0;
   const allRoutinesDone = todayRoutines.length > 0 && completedRoutineCount === todayRoutines.length;
   const progressPraise = completedCount >= 8
     ? { title: "Helt fantastisk!", detail: "For en imponerende innsats – du er en skikkelig superstjerne!" }

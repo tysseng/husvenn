@@ -13,10 +13,10 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { dateKey, formatDateTime, formatMoney, getPerfectRoutineDays } from "./appUtils";
+import { dateFromKey, dateKey, formatDateTime, formatMoney, getPerfectRoutineDays, isRoutineAvailable } from "./appUtils";
 import { weekdays } from "./appData";
 import { recurrenceLabel } from "./choreSchedule";
-import type { Chore, FamilyState, Routine } from "./types";
+import type { Chore, FamilyState, Routine, RoutineGroup } from "./types";
 import { Avatar, Button, Card, EmptyState } from "./ui";
 import { CompletionImage } from "./CompletionImage";
 
@@ -24,7 +24,6 @@ interface ParentViewProps {
   family: FamilyState;
   parentName: string;
   selectedChild: FamilyState["children"][number] | undefined;
-  todayRoutines: Routine[];
   periodCompletions: FamilyState["completions"];
   onSelectChild: (id: string) => void;
   onAddChore: () => void;
@@ -35,6 +34,8 @@ interface ParentViewProps {
   onMoveRoutine: (routineId: string, direction: -1 | 1) => void;
   onOpenAdmin: () => void;
   onRemoveRoutine: (id: string, day: number | "all") => void;
+  onEditRoutineGroup: (group: RoutineGroup) => void;
+  onRemoveRoutineGroup: (id: string) => void;
   onMarkPaid: (child: FamilyState["children"][number] | undefined) => void;
   onRestartPeriod: () => void;
   onChangeTheme: () => void;
@@ -46,7 +47,6 @@ export function ParentView({
   family,
   parentName,
   selectedChild,
-  todayRoutines,
   periodCompletions,
   onSelectChild,
   onAddChore,
@@ -57,6 +57,8 @@ export function ParentView({
   onMoveRoutine,
   onOpenAdmin,
   onRemoveRoutine,
+  onEditRoutineGroup,
+  onRemoveRoutineGroup,
   onMarkPaid,
   onRestartPeriod,
   onChangeTheme,
@@ -65,10 +67,14 @@ export function ParentView({
 }: ParentViewProps) {
   const activeChores = family.chores.filter((chore) => !chore.archived);
   const childItems = family.children.map((child) => {
+    const routinesForChild = family.routines.filter((routine) =>
+      routine.weekdays.includes(dateFromKey(dateKey()).getDay() || 7)
+      && isRoutineAvailable(routine, family.routineGroups, child.id, dateKey()),
+    );
     const todayRoutinesForChild = family.routineChecks.filter(
       (check) => check.childId === child.id && check.date === dateKey() && check.done,
     );
-    const done = todayRoutines.filter((routine) => todayRoutinesForChild.some((check) => check.routineId === routine.id)).length;
+    const done = routinesForChild.filter((routine) => todayRoutinesForChild.some((check) => check.routineId === routine.id)).length;
     const pending = family.completions
       .filter((item) =>
         item.childId === child.id
@@ -77,7 +83,7 @@ export function ParentView({
         && item.status !== "rejected",
       )
       .reduce((sum, item) => sum + (family.chores.find((chore) => chore.id === item.choreId)?.price ?? 0), 0);
-    return { child, done, routinesCount: todayRoutines.length, pending };
+    return { child, done, routinesCount: routinesForChild.length, pending };
   });
   const recent = periodCompletions
     .slice()
@@ -119,7 +125,7 @@ export function ParentView({
             <div className="children-grid">
               {childItems.map(({ child, done, routinesCount, pending }) => {
                 const allDone = routinesCount > 0 && done === routinesCount;
-                const stars = getPerfectRoutineDays(family.routines, family.routineChecks, child.id).length;
+                const stars = getPerfectRoutineDays(family.routines, family.routineChecks, child.id, family.routineGroups).length;
                 return (
                   <Card className={`child-status-card ${allDone ? "all-done" : ""}`} key={child.id} onClick={() => onSelectChild(child.id)}>
                     <div className="child-status-top"><Avatar emoji={child.emoji} color={child.color} /><span className={`status-mark ${allDone ? "is-done" : ""}`}>{allDone ? <Check size={15} /> : <span>{routinesCount - done}</span>}</span></div>
@@ -172,7 +178,15 @@ export function ParentView({
                 {family.routines.map((routine, index) => (
                   <div className="basis-manage-row" key={routine.id}>
                     <span className="routine-emoji">🌱</span><strong>{routine.title}</strong>
-                    <span className="basis-days">{routine.weekdays.map((day) => weekdays.find((item) => item.id === day)?.short).join(" · ")}</span>
+                    <span className="basis-days">
+                      {(family.routineGroups ?? []).find((group) => group.id === (routine.groupId ?? "default"))?.name ?? "Standard"}
+                      {" · "}
+                      {routine.assignedChildIds?.length
+                        ? routine.assignedChildIds.map((id) => family.children.find((child) => child.id === id)?.name).filter(Boolean).join(", ")
+                        : "Alle barn"}
+                      {" · "}
+                      {routine.weekdays.map((day) => weekdays.find((item) => item.id === day)?.short).join(" · ")}
+                    </span>
                     <div className="basis-controls">
                       <button className="icon-button" aria-label={`Flytt ${routine.title} opp`} disabled={index === 0} onClick={() => onMoveRoutine(routine.id, -1)}><ArrowUp size={16} /></button>
                       <button className="icon-button" aria-label={`Flytt ${routine.title} ned`} disabled={index === family.routines.length - 1} onClick={() => onMoveRoutine(routine.id, 1)}><ArrowDown size={16} /></button>
@@ -183,6 +197,20 @@ export function ParentView({
                 ))}
               </Card>
             ) : <Card><EmptyState icon="🌤️" title="Ingen basisoppgaver i dag" detail="Legg til en oppgave, eller nyt en rolig dag." /></Card>}
+            {(family.routineGroups ?? []).some((group) => group.id !== "default") && (
+              <Card className="basis-manage basis-groups">
+                <h3>Spesialgrupper</h3>
+                {(family.routineGroups ?? []).filter((group) => group.id !== "default").map((group) => (
+                  <div className="basis-manage-row" key={group.id}>
+                    <strong>{group.name}</strong>
+                    <button className="icon-button" aria-label={`Rediger gruppen ${group.name}`} onClick={() => onEditRoutineGroup(group)}><Pencil size={16} /></button>
+                    <button className="icon-button danger-icon" aria-label={`Slett gruppen ${group.name}`} onClick={() => {
+                      if (window.confirm(`Slette gruppen «${group.name}» og alle basisoppgavene i gruppen?`)) onRemoveRoutineGroup(group.id);
+                    }}><Trash2 size={17} /></button>
+                  </div>
+                ))}
+              </Card>
+            )}
           </section>
 
           <section className="section-block parent-section">

@@ -48,6 +48,19 @@ export interface Routine {
   id: string;
   title: string;
   weekdays: number[];
+  groupId?: string;
+  assignedChildIds?: string[];
+}
+
+export interface RoutinePeriod {
+  startDate: string;
+  endDate: string;
+}
+
+export interface RoutineGroup {
+  id: string;
+  name: string;
+  periods?: RoutinePeriod[];
 }
 
 export interface RoutineCheck {
@@ -62,6 +75,7 @@ export interface FamilyState {
   chores: Chore[];
   completions: Completion[];
   routines: Routine[];
+  routineGroups: RoutineGroup[];
   routineChecks: RoutineCheck[];
   periodStartedAt: string;
   theme: ThemeName;

@@ -5,6 +5,7 @@ export const emptyFamily: FamilyState = {
   chores: [],
   completions: [],
   routines: [],
+  routineGroups: [{ id: "default", name: "Standard" }],
   routineChecks: [],
   periodStartedAt: new Date().toISOString(),
   theme: "sage",
@@ -28,7 +29,7 @@ export const weekdays = [
 
 export type Role = "child" | "parent";
 export type View = Role | "admin" | "history";
-export type Dialog = "chore" | "routine" | "child" | "edit-child" | "child-login" | "parent-profile" | "theme" | "parent-invite" | "join-family" | "leave-family" | null;
+export type Dialog = "chore" | "routine" | "routine-group" | "child" | "edit-child" | "child-login" | "parent-profile" | "theme" | "parent-invite" | "join-family" | "leave-family" | null;
 export type ChoreForm = Omit<Chore, "id" | "price"> & { price: number | "" };
 
 export function emptyChoreForm(): ChoreForm {
