@@ -156,10 +156,3 @@ export async function resizeImage(file: File, maxSize = 1280): Promise<string> {
     })
     : canvas.toDataURL("image/jpeg", 0.82);
 }
-
-export async function enableNotifications() {
-  if (!("Notification" in window)) throw new Error("Pushvarsler støttes ikke i denne nettleseren.");
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") throw new Error("Varsler ble ikke tillatt.");
-  new Notification("Husvenn", { body: "Pushvarsler er slått på." });
-}

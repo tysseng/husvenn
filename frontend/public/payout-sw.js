@@ -4,7 +4,7 @@ self.addEventListener("push", (event) => {
   try {
     payload = event.data.json();
   } catch (error) {
-    console.error("Could not read payout push notification.", error);
+    console.error("Could not read push notification.", error);
     return;
   }
   if (!payload.data?.title || !payload.data?.body) return;
@@ -13,9 +13,14 @@ self.addEventListener("push", (event) => {
       body: payload.data.body,
       icon: new URL("icon-192.png", self.registration.scope).href,
     }),
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) client.postMessage({ type: "payout" });
-    }),
+    (!payload.data.type || payload.data.type === "payout" || payload.data.type === "approval")
+      ? self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+        const type = payload.data.type || "payout";
+        for (const client of clients) {
+          client.postMessage({ type, title: payload.data.title, body: payload.data.body });
+        }
+      })
+      : Promise.resolve(),
   ]));
 });
 

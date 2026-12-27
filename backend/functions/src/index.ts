@@ -7,10 +7,12 @@ import { getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { getStorage } from "firebase-admin/storage";
 import { onRequest } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineString } from "firebase-functions/params";
 import { GoogleAuth } from "google-auth-library";
 import { choreImageRequest, deleteQueuedChoreImages, generatedChoreImage, prepareArchivedChoreImages, type ImageGenerationResponse } from "./choreImages";
 import { newPayouts } from "./payouts";
+import { newPendingPayableTaskTitles, parentApprovalPushPayload } from "./pushNotifications";
 import { isRoutineAvailableForChild, newRoutinePeriodConflict, requiresRoutineAvailabilityCheck } from "./routineRules";
 
 const runtimeServiceAccount = defineString("FUNCTIONS_SERVICE_ACCOUNT");
@@ -422,8 +424,8 @@ app.post("/api/payout-notifications/:id/read", requireFamilyAccess, async (req, 
 });
 
 app.put("/api/push-token", requireFamilyAccess, async (req, res, next) => {
-  if (req.accountRole !== "child" || !req.uid || !req.familyUid || !req.childId) {
-    res.status(403).json({ error: "Child access is required." });
+  if (!req.accountRole || !req.uid || !req.familyUid || (req.accountRole === "child" && !req.childId)) {
+    res.status(403).json({ error: "Family access is required." });
     return;
   }
   const token = req.body?.token;
@@ -434,7 +436,12 @@ app.put("/api/push-token", requireFamilyAccess, async (req, res, next) => {
   try {
     const id = createHash("sha256").update(token).digest("hex");
     await getFirestore().collection("pushTokens").doc(id).set({
-      token, childUid: req.uid, familyUid: req.familyUid, childId: req.childId,
+      token,
+      accountRole: req.accountRole,
+      familyUid: req.familyUid,
+      ...(req.accountRole === "child"
+        ? { childUid: req.uid, childId: req.childId }
+        : { parentUid: req.uid }),
     });
     res.status(204).end();
   } catch (error) {
@@ -442,30 +449,57 @@ app.put("/api/push-token", requireFamilyAccess, async (req, res, next) => {
   }
 });
 
+async function sendPushMessage(tokenRef: FirebaseFirestore.DocumentReference, token: string, data: {
+  title: string;
+  body: string;
+  type: string;
+}, ttl: string) {
+  try {
+    await getMessaging().send({
+      token,
+      data,
+      webpush: { headers: { TTL: ttl } },
+    });
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
+      await getFirestore().runTransaction(async (transaction) => {
+        const current = await transaction.get(tokenRef);
+        if (current.get("token") === token) transaction.delete(tokenRef);
+      });
+      return;
+    }
+    throw error;
+  }
+}
+
 async function sendPayoutPush(childUid: string, familyUid: string, childId: string) {
   const tokens = await getFirestore().collection("pushTokens").where("childUid", "==", childUid).get();
   for (const doc of tokens.docs) {
     const data = doc.data();
     if (data.familyUid !== familyUid || data.childId !== childId || typeof data.token !== "string") continue;
     try {
-      await getMessaging().send({
-        token: data.token,
-        data: { title: "Husvenn", body: "Oppgavene dine er markert som utbetalt!" },
-        webpush: { headers: { TTL: "86400" } },
-      });
+      await sendPushMessage(doc.ref, data.token, {
+        title: "Husvenn",
+        body: "Oppgavene dine er markert som utbetalt!",
+        type: "payout",
+      }, "86400");
     } catch (error) {
-      const code = (error as { code?: string }).code;
-      if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
-        await getFirestore().runTransaction(async (transaction) => {
-          const current = await transaction.get(doc.ref);
-          if (current.get("childUid") === childUid && current.get("familyUid") === familyUid
-            && current.get("childId") === childId && current.get("token") === data.token) {
-            transaction.delete(doc.ref);
-          }
-        });
-      } else {
-        console.error("Could not send payout push notification.", error);
-      }
+      console.error("Could not send payout push notification.", error);
+    }
+  }
+}
+
+async function sendParentApprovalPush(familyUid: string, childName: string, taskTitles: string[]) {
+  const tokens = await getFirestore().collection("pushTokens").where("familyUid", "==", familyUid).get();
+  const payload = parentApprovalPushPayload(childName, taskTitles);
+  for (const doc of tokens.docs) {
+    const data = doc.data();
+    if (data.accountRole !== "parent" || typeof data.token !== "string") continue;
+    try {
+      await sendPushMessage(doc.ref, data.token, { ...payload, type: "approval" }, "86400");
+    } catch (error) {
+      console.error("Could not send task approval push notification.", error);
     }
   }
 }
@@ -484,14 +518,19 @@ app.put("/api/state", requireFamilyAccess, async (req, res, next) => {
   try {
     if (req.accountRole === "child") {
       const familyRef = getFirestore().collection("families").doc(uid);
-      const updateError = await getFirestore().runTransaction(async (transaction) => {
+      const { updateError, approval } = await getFirestore().runTransaction(async (transaction) => {
         const snapshot = await transaction.get(familyRef);
         const current = snapshot.get("state");
-        if (!isFamilyState(current)) return "unavailable";
+        if (!isFamilyState(current)) return { updateError: "unavailable" as const, approval: null };
         const updated = updateChildState(current, req.body, req.childId!);
-        if (!updated) return "forbidden";
+        if (!updated) return { updateError: "forbidden" as const, approval: null };
+        const taskTitles = newPendingPayableTaskTitles(current, updated, req.childId!);
         transaction.set(familyRef, { state: updated, updatedAt: new Date().toISOString() }, { merge: true });
-        return null;
+        const child = (updated.children as Array<Record<string, unknown>>).find((entry) => entry.id === req.childId);
+        return {
+          updateError: null,
+          approval: taskTitles.length && typeof child?.name === "string" ? { childName: child.name, taskTitles } : null,
+        };
       });
       if (updateError === "unavailable") {
         res.status(409).json({ error: "Family state is unavailable." });
@@ -500,6 +539,13 @@ app.put("/api/state", requireFamilyAccess, async (req, res, next) => {
       if (updateError === "forbidden") {
         res.status(403).json({ error: "Child changes are not allowed." });
         return;
+      }
+      if (approval) {
+        try {
+          await sendParentApprovalPush(uid, approval.childName, approval.taskTitles);
+        } catch (error) {
+          console.error("Could not process task approval push notification.", error);
+        }
       }
       res.status(204).end();
       return;
@@ -985,3 +1031,26 @@ export const api = onRequest({
   maxInstances: 1,
   serviceAccount: runtimeServiceAccount,
 }, app);
+
+export const dailyChoreReminder = onSchedule({
+  region: "europe-west1",
+  schedule: "0 19 * * *",
+  timeZone: "Europe/Oslo",
+  maxInstances: 1,
+  serviceAccount: runtimeServiceAccount,
+}, async () => {
+  const tokens = await getFirestore().collection("pushTokens").where("accountRole", "==", "child").get();
+  for (const doc of tokens.docs) {
+    const data = doc.data();
+    if (typeof data.token !== "string") continue;
+    try {
+      await sendPushMessage(doc.ref, data.token, {
+        title: "Husvenn",
+        body: "Klokka er 19 – husk dagens oppgaver!",
+        type: "reminder",
+      }, "3600");
+    } catch (error) {
+      console.error("Could not send daily chore reminder.", error);
+    }
+  }
+});

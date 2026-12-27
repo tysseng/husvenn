@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   Check,
@@ -10,6 +10,7 @@ import {
   LogOut,
   Pencil,
   Plus,
+  QrCode,
   Settings2,
   Smile,
   Sparkles,
@@ -32,7 +33,7 @@ import {
   loadFamily,
   logoutChildSession,
   redeemChildLoginLink,
-  registerPayoutPush,
+  registerPushNotifications,
   saveFamily,
   signInChild,
   signInParent,
@@ -43,12 +44,13 @@ import {
 } from "./cloud";
 import { isChoreAvailable } from "./choreSchedule";
 import { emptyChoreForm, emptyFamily, themes, weekdays, type ChoreForm, type Dialog, type View } from "./appData";
-import { dateFromKey, dateKey, enableNotifications, isRoutineAvailable, removeRoutineGroup, routinePeriodConflicts, validRoutinePeriods } from "./appUtils";
+import { dateFromKey, dateKey, isRoutineAvailable, removeRoutineGroup, routinePeriodConflicts, validRoutinePeriods } from "./appUtils";
 import { ParentView } from "./ParentView";
 import { RoutinePeriods } from "./RoutinePeriods";
 import { RoutinePeriodConflicts } from "./RoutinePeriodConflicts";
 import { HistoryView } from "./HistoryView";
 import { PayoutNotifications } from "./PayoutNotifications";
+import type { ChildLoginQrData } from "./childLoginQr";
 import type { Chore, FamilyState, Routine, RoutineGroup, RoutinePeriod } from "./types";
 import { UserAdminView } from "./UserAdminView";
 import { useChildLogin } from "./useChildLogin";
@@ -56,6 +58,11 @@ import { useChoreCooldown } from "./useChoreCooldown";
 import { useFamilyState } from "./useFamilyState";
 import { installAppRefresh } from "./appRefresh";
 import { Button, Card, Modal } from "./ui";
+
+const ChildLoginScanner = lazy(async () => {
+  const module = await import("./ChildLoginScanner");
+  return { default: module.ChildLoginScanner };
+});
 
 function App() {
   const [view, setView] = useState<View>("parent");
@@ -98,6 +105,9 @@ function App() {
   const [familyInviteCode, setFamilyInviteCode] = useState("");
   const [childLoginUrl, setChildLoginUrl] = useState("");
   const [childLoginName, setChildLoginName] = useState("");
+  const [childLoginScannerOpen, setChildLoginScannerOpen] = useState(false);
+  const [childQrLoginPending, setChildQrLoginPending] = useState(false);
+  const [childQrLoginError, setChildQrLoginError] = useState("");
   const parentProfilePromptedFor = useRef<string | null>(null);
   const notify = useCallback((message: string) => setNotice(message), []);
   const choreCooldown = useChoreCooldown();
@@ -215,28 +225,28 @@ function App() {
   }, [user, account, notify]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      const now = new Date();
-      if (now.getHours() !== 19 || now.getMinutes() !== 0) return;
-      if (!("Notification" in window) || Notification.permission !== "granted") return;
-      const selected = family.children.find((entry) => entry.id === childId);
-      if (selected) new Notification("Husvenn", { body: `Det er 19:00 – husk dagens oppgaver, ${selected.name}.` });
-    }, 60_000);
-    return () => window.clearInterval(timer);
-  }, [family.children, childId]);
-
-  useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 3800);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
   useEffect(() => {
-    if (account?.role !== "child" || !user || !("Notification" in window)
+    if (!account || !user || !("Notification" in window)
       || Notification.permission !== "granted" || !import.meta.env.VITE_FIREBASE_VAPID_KEY) return;
-    void registerPayoutPush(false).catch((error: unknown) =>
+    void registerPushNotifications(false).catch((error: unknown) =>
       notify(error instanceof Error ? `Kunne ikke oppdatere pushvarsler: ${error.message}` : "Kunne ikke oppdatere pushvarsler."));
   }, [account, user, notify]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "approval" || account?.role !== "parent") return;
+      void familyState.retry();
+      notify(typeof event.data.body === "string" ? event.data.body : "En ny oppgave venter på godkjenning.");
+    };
+    navigator.serviceWorker.addEventListener("message", handleMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", handleMessage);
+  }, [account?.role, familyState.retry, notify]);
 
   function completeChore(chore: Chore, photoUrl?: string, completionId?: string) {
     if (!selectedChild) return;
@@ -542,6 +552,19 @@ function App() {
     }
   }
 
+  async function loginWithChildQr(data: ChildLoginQrData) {
+    setChildLoginScannerOpen(false);
+    setChildQrLoginPending(true);
+    setChildQrLoginError("");
+    try {
+      await redeemChildLoginLink(data.familyUid, data.childId, data.token);
+    } catch (error: unknown) {
+      setChildQrLoginError(error instanceof Error ? error.message : "QR-innlogging feilet.");
+    } finally {
+      setChildQrLoginPending(false);
+    }
+  }
+
   async function copyChildLoginUrl() {
     try {
       await navigator.clipboard.writeText(childLoginUrl);
@@ -760,11 +783,34 @@ function App() {
               <p>Sjekker innlogging …</p>
             ) : !user ? (
               <>
-                <p>Foreldre logger inn med Google. Barn kan skanne QR-koden eller bruke e-post og passord.</p>
+                <p>Foreldre logger inn med Google. Barn kan skanne QR-koden fra Husvenn-appen eller bruke e-post og passord.</p>
                 {childLoginStatus === "error" && <p role="alert">{childLoginMessage}</p>}
+                {childQrLoginError && <p role="alert">{childQrLoginError}</p>}
                 <Button onClick={() => void signInParent().catch((error: unknown) => notify(error instanceof Error ? error.message : "Innlogging feilet."))}>
                   <LogIn size={17} /> Logg inn med Google
                 </Button>
+                {childLoginScannerOpen ? (
+                  <Suspense fallback={<p>Åpner kamera …</p>}>
+                    <ChildLoginScanner
+                      onScan={(data) => void loginWithChildQr(data)}
+                      onError={setChildQrLoginError}
+                      onCancel={() => setChildLoginScannerOpen(false)}
+                    />
+                  </Suspense>
+                ) : (
+                  <Button
+                    variant="soft"
+                    className="full-button"
+                    disabled={childQrLoginPending}
+                    onClick={() => {
+                      setChildQrLoginError("");
+                      setChildLoginScannerOpen(true);
+                    }}
+                  >
+                    <QrCode size={17} /> Skann QR-kode med kamera
+                  </Button>
+                )}
+                {childQrLoginPending && <p>Logger inn som barn …</p>}
                 <form className="form-stack login-child-form" onSubmit={(event) => {
                   event.preventDefault();
                   void signInChild(loginEmail, loginPassword).catch((error: unknown) => notify(error instanceof Error ? error.message : "Innlogging feilet."));
@@ -800,8 +846,8 @@ function App() {
           <span>husvenn</span>
         </div>
         <div className="topbar-actions">
-          <button className="sync-chip" title={account?.role === "child" ? "Slå på pushvarsler om utbetaling" : "Slå på påminnelser"} onClick={() => {
-            const enable = account?.role === "child" ? registerPayoutPush(true) : enableNotifications();
+          <button className="sync-chip" title="Slå på systemvarsler" onClick={() => {
+            const enable = registerPushNotifications(true);
             void enable.then(() => notify("Varsler er slått på.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Kunne ikke slå på varsler."));
           }}>
             <Bell size={15} /><span>Varsler</span>
@@ -1169,7 +1215,7 @@ function App() {
         }}>
           <div className="child-login-qr">
             <QRCodeSVG value={childLoginUrl} size={240} level="M" />
-            <p>La barnet skanne koden med kameraet, eller kopier lenken og åpne den på barnets enhet. Den kan brukes én gang og utløper etter fem minutter.</p>
+            <p>Åpne Husvenn på barnets enhet og velg «Skann QR-kode med kamera». Lenken kan også åpnes direkte, brukes én gang og utløper etter fem minutter.</p>
             <div className="form-stack full-button"><label>Innloggingslenke<input readOnly value={childLoginUrl} /></label></div>
             <Button className="full-button" onClick={() => void copyChildLoginUrl()}><Copy size={17} /> Kopier lenke</Button>
           </div>

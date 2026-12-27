@@ -143,7 +143,7 @@ export async function markPayoutNotificationRead(id: string): Promise<void> {
   await request(`/api/payout-notifications/${encodeURIComponent(id)}/read`, "POST");
 }
 
-export async function registerPayoutPush(requestPermission: boolean): Promise<void> {
+export async function registerPushNotifications(requestPermission: boolean): Promise<void> {
   const user = auth?.currentUser;
   if (!user) throw new Error("Logg inn for å slå på varsler.");
   if (!("Notification" in window) || !("serviceWorker" in navigator)) {

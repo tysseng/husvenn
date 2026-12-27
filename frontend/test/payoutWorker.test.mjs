@@ -44,6 +44,25 @@ test("displays an FCM data push and tells open app windows to refresh", async ()
   assert.equal(app.messages[0].type, "payout");
 });
 
+test("forwards approval pushes to open app windows but not scheduled reminders", async () => {
+  const app = worker();
+  let pending;
+  app.listeners.push({
+    data: { json: () => ({ data: { type: "approval", title: "Ny oppgave", body: "Maja har sendt inn Dishes." } }) },
+    waitUntil: (promise) => { pending = promise; },
+  });
+  await pending;
+  assert.equal(app.messages[0].type, "approval");
+  assert.equal(app.messages[0].body, "Maja har sendt inn Dishes.");
+
+  app.listeners.push({
+    data: { json: () => ({ data: { type: "reminder", title: "Husvenn", body: "Husk dagens oppgaver!" } }) },
+    waitUntil: (promise) => { pending = promise; },
+  });
+  await pending;
+  assert.equal(app.messages.length, 1);
+});
+
 test("notification click closes the notification and focuses the app", async () => {
   const app = worker();
   let pending;
