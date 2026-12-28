@@ -449,6 +449,45 @@ app.put("/api/push-token", requireFamilyAccess, async (req, res, next) => {
   }
 });
 
+app.post("/api/push-test", requireParent, async (req, res, next) => {
+  const token = req.body?.token;
+  if (typeof token !== "string" || token.length < 20 || token.length > 4096) {
+    res.status(400).json({ error: "Ugyldig push-token." });
+    return;
+  }
+  try {
+    const id = createHash("sha256").update(token).digest("hex");
+    const ref = getFirestore().collection("pushTokens").doc(id);
+    const device = (await ref.get()).data();
+    if (device?.accountRole !== "parent" || device.parentUid !== req.uid
+      || device.familyUid !== req.familyUid || device.token !== token) {
+      res.status(409).json({ error: "Enheten er ikke registrert for denne kontoen. Trykk på Varsler og prøv igjen." });
+      return;
+    }
+    try {
+      const accepted = await sendPushMessage(ref, token, {
+        title: "Testvarsel fra Husvenn",
+        body: "Pushvarsler fungerer på denne enheten.",
+        type: "test",
+      }, "300");
+      if (!accepted) {
+        res.status(410).json({ error: "Enhetens registrering har utløpt. Trykk på Varsler og prøv igjen." });
+        return;
+      }
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      console.error("Could not send test push notification.", error);
+      res.status(502).json({
+        error: `Testvarselet kunne ikke sendes via Firebase Cloud Messaging${code ? ` (${code})` : ""}.`,
+      });
+      return;
+    }
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
 async function sendPushMessage(tokenRef: FirebaseFirestore.DocumentReference, token: string, data: {
   title: string;
   body: string;
@@ -460,6 +499,7 @@ async function sendPushMessage(tokenRef: FirebaseFirestore.DocumentReference, to
       data,
       webpush: { headers: { TTL: ttl } },
     });
+    return true;
   } catch (error) {
     const code = (error as { code?: string }).code;
     if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
@@ -467,7 +507,7 @@ async function sendPushMessage(tokenRef: FirebaseFirestore.DocumentReference, to
         const current = await transaction.get(tokenRef);
         if (current.get("token") === token) transaction.delete(tokenRef);
       });
-      return;
+      return false;
     }
     throw error;
   }

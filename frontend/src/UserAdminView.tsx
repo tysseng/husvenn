@@ -1,4 +1,4 @@
-import { LogOut, Plus, Pencil, QrCode, UserPlus } from "lucide-react";
+import { Bell, LogOut, Plus, Pencil, QrCode, UserPlus } from "lucide-react";
 import type { FamilyState } from "./types";
 import { Avatar, Button, Card, EmptyState } from "./ui";
 
@@ -6,6 +6,8 @@ interface UserAdminViewProps {
   family: FamilyState;
   parentName: string;
   onEditParent: () => void;
+  onTestPush: () => void;
+  testPushPending: boolean;
   onAddChild: () => void;
   onEditChild: (child: FamilyState["children"][number]) => void;
   onLogoutChild: (child: FamilyState["children"][number]) => void;
@@ -23,6 +25,8 @@ export function UserAdminView({
   family,
   parentName,
   onEditParent,
+  onTestPush,
+  testPushPending,
   onAddChild,
   onEditChild,
   onLogoutChild,
@@ -61,6 +65,16 @@ export function UserAdminView({
             </Card>
           )}
         </div>
+      </section>
+
+      <section className="section-block parent-section">
+        <div className="section-heading"><h2>Varsler</h2></div>
+        <Card className="family-sharing-card">
+          <p>Slå på varsler med bjellen øverst, og send deretter et testvarsel til denne enheten.</p>
+          <Button variant="soft" disabled={testPushPending} onClick={onTestPush}>
+            <Bell size={16} /> {testPushPending ? "Sender …" : "Send testvarsel"}
+          </Button>
+        </Card>
       </section>
 
       <section className="section-block parent-section">

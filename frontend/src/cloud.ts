@@ -143,7 +143,7 @@ export async function markPayoutNotificationRead(id: string): Promise<void> {
   await request(`/api/payout-notifications/${encodeURIComponent(id)}/read`, "POST");
 }
 
-export async function registerPushNotifications(requestPermission: boolean): Promise<void> {
+async function getDevicePushToken(requestPermission: boolean): Promise<string> {
   const user = auth?.currentUser;
   if (!user) throw new Error("Logg inn for å slå på varsler.");
   if (!("Notification" in window) || !("serviceWorker" in navigator)) {
@@ -156,7 +156,7 @@ export async function registerPushNotifications(requestPermission: boolean): Pro
     const permission = await Notification.requestPermission();
     if (permission !== "granted") throw new Error("Varsler ble ikke tillatt.");
   }
-  if (Notification.permission !== "granted") throw new Error("Varsler ble ikke tillatt.");
+  if (Notification.permission !== "granted") throw new Error("Trykk på Varsler og tillat varsler på denne enheten først.");
   if (!await isSupported()) throw new Error("Pushvarsler støttes ikke i denne nettleseren.");
   const app = getApp();
   if (!app.options.messagingSenderId) throw new Error("Pushvarsler er ikke konfigurert ennå.");
@@ -165,7 +165,17 @@ export async function registerPushNotifications(requestPermission: boolean): Pro
   const token = await getToken(getMessaging(app), { vapidKey, serviceWorkerRegistration: registration });
   if (!token) throw new Error("Kunne ikke registrere denne enheten for pushvarsler.");
   if (auth?.currentUser !== user) throw new Error("Innloggingen ble endret. Prøv å slå på varsler igjen.");
+  return token;
+}
+
+export async function registerPushNotifications(requestPermission: boolean): Promise<void> {
+  const token = await getDevicePushToken(requestPermission);
   await request("/api/push-token", "PUT", { token });
+}
+
+export async function sendTestPushNotification(): Promise<void> {
+  const token = await getDevicePushToken(false);
+  await request("/api/push-test", "POST", { token });
 }
 
 export async function createChildAccount(name: string, email: string, password: string, childId?: string): Promise<FamilyState> {

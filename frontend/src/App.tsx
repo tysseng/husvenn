@@ -35,6 +35,7 @@ import {
   redeemChildLoginLink,
   registerPushNotifications,
   saveFamily,
+  sendTestPushNotification,
   signInChild,
   signInParent,
   signOutUser,
@@ -101,6 +102,7 @@ function App() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [accountActionPending, setAccountActionPending] = useState(false);
+  const [testPushPending, setTestPushPending] = useState(false);
   const [parentInviteCode, setParentInviteCode] = useState("");
   const [familyInviteCode, setFamilyInviteCode] = useState("");
   const [childLoginUrl, setChildLoginUrl] = useState("");
@@ -763,6 +765,18 @@ function App() {
   const signOut = () => void signOutUser().catch((error: unknown) =>
     notify(error instanceof Error ? error.message : "Kunne ikke logge ut."));
 
+  async function testPush() {
+    setTestPushPending(true);
+    try {
+      await sendTestPushNotification();
+      notify("Firebase har tatt imot testvarselet. Sjekk varslene på denne enheten.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Kunne ikke sende testvarselet.");
+    } finally {
+      setTestPushPending(false);
+    }
+  }
+
   const activeTab: View = account?.role === "child" ? "child" : view;
   const onNav = (nextView: View) => {
     if (account?.role !== "child") setView(nextView);
@@ -905,6 +919,8 @@ function App() {
           <UserAdminView
             family={family}
             parentName={parentDisplayName}
+            onTestPush={() => void testPush()}
+            testPushPending={testPushPending}
             onEditParent={() => {
               setParentNameDraft(parentDisplayName);
               setParentProfileIsFirstLogin(false);

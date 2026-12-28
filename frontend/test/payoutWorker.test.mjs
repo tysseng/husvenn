@@ -63,6 +63,19 @@ test("forwards approval pushes to open app windows but not scheduled reminders",
   assert.equal(app.messages.length, 1);
 });
 
+test("displays a test push without triggering an approval or payout refresh", async () => {
+  const app = worker();
+  let pending;
+  app.listeners.push({
+    data: { json: () => ({ data: { type: "test", title: "Testvarsel fra Husvenn", body: "Pushvarsler fungerer på denne enheten." } }) },
+    waitUntil: (promise) => { pending = promise; },
+  });
+  await pending;
+  assert.equal(app.shown.length, 1);
+  assert.equal(app.shown[0][0], "Testvarsel fra Husvenn");
+  assert.equal(app.messages.length, 0);
+});
+
 test("notification click closes the notification and focuses the app", async () => {
   const app = worker();
   let pending;

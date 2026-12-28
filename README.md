@@ -69,6 +69,8 @@ For push: Aktiver Firebase Cloud Messaging API, opprett eller hent web push-nøk
 
 Åpne den deployede HTTPS-adressen i Safari, trykk **Del → Legg til på Hjem-skjerm**. PWA-manifestet åpner Husvenn i app-lignende visning. For push på iPhone/iPad kreves iOS/iPadOS 16.4 eller nyere; åpne appen fra Hjem-skjermen, logg inn som barnet og velg **Varsler**. AI-bilder og skylagring krever nettforbindelse.
 
+Foreldre kan også slå på **Varsler** og velge **Brukere → Varsler → Send testvarsel**. Dette sender et ekte pushvarsel via Firebase til enheten du bruker, uten å registrere en oppgave. Hvis Firebase tar imot varselet, men det ikke vises, sjekk enhetens varslingsinnstillinger.
+
 ## AI-bilder
 
 Brukeren kan generere og forhåndsvise en illustrasjon før oppgaven lagres, eller lage et nytt bilde ved redigering. Backend sender den redigerbare prompten til Gemini 3.1 Flash-Lite Image via Vertex AIs globale endepunkt og lagrer bildet i Firebase Storage. Prompten kan behandles utenfor Europa. Dersom bildegenerering feiler, vises feilen og oppgaven kan fortsatt lagres uten nytt bilde. AI-genererte illustrasjoner bruker bearer-lenker, så ikke legg personopplysninger i prompten. En gyldig Firebase-innlogging kreves. Serveren tillater maks. 20 bildegenereringer per familie per UTC-døgn, 160 per UTC-kalendermåned og 3 i et rullerende minutt. Se [Vertex AI-priser](https://cloud.google.com/vertex-ai/generative-ai/pricing) for gjeldende bildekostnader.
